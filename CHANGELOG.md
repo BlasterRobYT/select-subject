@@ -3,6 +3,46 @@
 All notable changes to **Select Subject** are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.1] - 2026-12-04
+
+### Fixed
+
+- **The AMD Linux GPU path is no longer recommended, and the broken
+  ROCm provider is never used.** Verified 2026-12-04 (RX 7900 XTX,
+  ROCm 10.2, onnxruntime-rocm 1.22.2.post3, CPython 3.14):
+  `ROCMExecutionProvider` engages the GPU but produces **wrong**
+  RMBG-2.0 masks — on three test images it selected salient
+  non-subjects (e.g. title text instead of the character; IoU
+  0.06–0.17 vs CPU) and one image came back essentially empty, while
+  CPU and Windows' DirectML selected the correct subject. The 1.3.0
+  recommendation was based on GPU engagement and fast inference; the
+  mask *content* was never verified.
+- `select-subject-daemon.py` / `select-subject-worker.py`:
+  `_pick_providers()` no longer offers `ROCMExecutionProvider` and
+  never returns `None` — it always passes an explicit provider list to
+  rembg, because rembg's own auto-detect *does* pick the ROCm provider
+  whenever a ROCm build of onnxruntime is installed. Priority is now
+  MIGraphX → DirectML (Windows) → CUDA → explicit CPU.
+- `onnxruntime-migraphx` (MIGraphX) is **correct** (masks
+  pixel-identical to CPU) but runs at CPU speed with 0–4% GPU
+  utilization on this stack, so it brings no speed benefit yet. It
+  remains first in the priority chain in case a future
+  onnxruntime/ROCm release fixes GPU inference.
+
+### Changed
+
+- `setup-ml-venv.sh --rocm` prints a warning that the ROCm
+  ExecutionProvider produces wrong masks and that the plug-in will run
+  CPU inference anyway; the CPU install is now the documented default
+  for AMD Linux.
+- README: the AMD-Linux GPU section rewritten with the verified status
+  of each onnxruntime build; `requirements.txt` comments updated.
+
+**If you installed 1.3.0 with `--rocm`:** no action is strictly
+required — the plug-in now uses the CPU provider and gives correct
+results — but re-running `./setup-ml-venv.sh` (CPU) gives a clean
+setup.
+
 ## [1.3.0] - 2026-10-28
 
 ### Changed

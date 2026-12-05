@@ -26,11 +26,12 @@ are faster than a cold start after a reboot). A rare case is fast: if the
 previous selection *failed* and the daemon is still warm, a retry reuses
 it. Inference is **CPU by default** (onnxruntime CPU) — no GPU needed.
 GPU acceleration is supported when your `onnxruntime` build provides a
-GPU provider — the daemon picks it up automatically (always with CPU
+GPU provider — the plug-in picks it up automatically (always with CPU
 fallback): **AMD Radeon** on Windows via the `onnxruntime-directml`
 build (see *Install (one-click)* and *GPU inference on AMD (Windows —
-DirectML)*), AMD on Linux via `onnxruntime-rocm` (*Install (Linux)*),
-NVIDIA via `onnxruntime-gpu`.
+DirectML)*), **NVIDIA** via `onnxruntime-gpu`. On **AMD Linux** no GPU
+build is recommended yet — the ROCm provider is known to produce wrong
+masks and MIGraphX is CPU-speed (*GPU inference on AMD (Linux)*).
 
 ## Requirements
 - **Windows x64 or Linux x64** (Ubuntu/Debian, Arch, Fedora, …)
@@ -63,8 +64,8 @@ Double-click **`install.bat`** (or run
 Use the bundled script (Ubuntu/Debian, Arch, Fedora, …):
 
 ```bash
-./setup-ml-venv.sh            # CPU inference (default)
-./setup-ml-venv.sh --rocm     # AMD GPU inference (ROCm, see below)
+./setup-ml-venv.sh            # CPU inference (default -- recommended)
+./setup-ml-venv.sh --rocm     # AMD (ROCm) -- NOT recommended, see below
 ```
 
 It creates the venv at `~/GIMP/select-subject-env` (override with
@@ -84,47 +85,41 @@ first and skips the download when the model is already there (no skip
 flag needed). Cache: `~/.rembg/models/bria-rmbg/` (override with
 `REMBG_HOME`).
 
-### GPU inference on AMD (Linux — ROCm)
+### GPU inference on AMD (Linux) — known issues, CPU recommended
 
-`--rocm` installs `onnxruntime-rocm` (AMD's ROCm GPU build of onnxruntime,
-from PyPI) instead of the CPU build. Requirements (tested on Arch with
-ROCm 7.2, CPython 3.14, onnxruntime-rocm 1.22.2.post3):
+**Short version: use the default CPU install.** As of 1.3.1, neither
+Linux GPU build of onnxruntime is a good recommendation for AMD cards:
 
-- **Linux only** (the wheels are `manylinux x86_64`);
-- **CPython 3.11–3.14** — onnxruntime-rocm 1.22.x ships `cp310`–`cp314`
-  manylinux wheels only (no source distro); the script picks the
-  newest of 3.14 → 3.11 it finds;
-- the **system ROCm 7.x runtime** (provides `libamdhip64`, `librocblas`,
-  `libhipblas`, `libMIOpen`, `libhiprtc`, `libamd_comgr`,
-  `libhsa-runtime64`, …). On Arch:
+- **`onnxruntime-rocm` (ROCm ExecutionProvider) — produces WRONG
+  masks.** Verified 2026-12-04 (RX 7900 XTX, ROCm 10.2,
+  onnxruntime-rocm 1.22.2.post3, CPython 3.14): the GPU engages
+  (visible in `rocm-smi`) but the segmentation output is wrong — on
+  three test images the masks selected salient non-subjects (e.g. title
+  text instead of the character; IoU 0.06–0.17 vs CPU), and one image
+  came back essentially empty. CPU and Windows' DirectML select the
+  correct subject on the same images. Since 1.3.1 the plug-in
+  **deliberately never selects `ROCMExecutionProvider`** — a venv built
+  with `onnxruntime-rocm` simply runs CPU inference (the daemon log's
+  `active providers: ...` line shows it), so 1.3.0 `--rocm` installs
+  now give correct results without any change.
+- **`onnxruntime-migraphx` (MIGraphX ExecutionProvider) — correct but
+  no speed.** Verified on the same hardware (system `migraphx` 10.2,
+  onnxruntime-migraphx 1.27.1): masks are pixel-identical to CPU (the
+  right subject every time), but GPU utilization stays at 0–4% and
+  runs at CPU speed, plus a ~19 s first-run graph compile. No benefit
+  yet — the plug-in keeps it first in its provider chain in case a
+  future onnxruntime/ROCm release fixes GPU inference.
 
-  ```bash
-  sudo pacman -S rocm-hip-sdk rocblas hipblas hipfft rocsolver rocrand
-  sudo usermod -aG render,video "$USER"   # log out and back in after
-  rocm-smi                                # sanity check
-  ```
+The 1.3.0 release recommended `--rocm` based on the GPU engaging and
+fast inference; the mask *content* was never verified, and it was
+wrong. If you installed 1.3.0 with `--rocm`, you can either keep the
+venv as-is (correct results via CPU) or re-run `./setup-ml-venv.sh`
+for a clean CPU setup. The `--rocm` flag is kept — with a warning —
+for anyone who wants to experiment.
 
-  Other distros: install the ROCm 7.x SDK/runtime packages for your
-  distro, or AMD's `rocm` tarball (extracted so the libraries land in
-  `/opt/rocm/lib`).
-
-The setup script bakes the runtime environment into the venv's
-`python`/`python3` launchers — `LD_LIBRARY_PATH` pointing at
-`/opt/rocm/lib` (plus the `migraphx`/`hip` sub-dirs when present) and
-`HSA_OVERRIDE_GFX_VERSION=11.0.0` — so no extra shell setup is needed
-when GIMP spawns the daemon. The override matters on **RDNA3** cards
-(RX 7000 series, e.g. 7900 XTX): without it those cards can silently
-fall back to CPU.
-
-The plug-in detects the ROCm provider automatically (it checks for
-`ROCMExecutionProvider` explicitly, which rembg's own auto-detect misses)
-and always falls back to CPU. The daemon log line
-`active providers: ...` shows what actually got used; `rocm-smi` should
-show GPU utilization while a selection runs.
-
-**NVIDIA:** install `onnxruntime-gpu` into the venv instead; the plug-in
-picks CUDA up the same way. **No supported GPU?** CPU inference is the
-reliable default and needs none of the above.
+**NVIDIA:** install `onnxruntime-gpu` into the venv instead; the
+plug-in picks CUDA up the same way. **No supported GPU?** CPU
+inference is the reliable default and needs none of the above.
 
 ### GPU inference on AMD (Windows — DirectML)
 
@@ -210,8 +205,8 @@ both — no PhotoGIMP-specific code path exists.
 | `install.ps1` / `install.bat` | Standalone installer |
 | `uninstall.ps1` / `uninstall.bat` | One-click uninstaller |
 | `portable.ps1` | Portable bundle builder |
-| `setup-ml-venv.sh` / `setup-ml-venv.bat` | ML venv setup (Linux: `--rocm` flag for AMD GPU; Windows: `--amd`/`--dml` flag for AMD Radeon via DirectML, CPU default) |
-| `requirements.txt` | Exact ML package pins (CPU build — GPU: swap in `onnxruntime-directml` (AMD/Windows) or `onnxruntime-rocm` (AMD/Linux), as noted in the file) |
+| `setup-ml-venv.sh` / `setup-ml-venv.bat` | ML venv setup (Linux: CPU default; `--rocm` kept for AMD experimentation, see the README caveat. Windows: `--amd`/`--dml` flag for AMD Radeon via DirectML, CPU default) |
+| `requirements.txt` | Exact ML package pins (CPU build — GPU: swap in `onnxruntime-directml` (AMD/Windows) or `onnxruntime-gpu` (NVIDIA), as noted in the file) |
 
 ## Notes & troubleshooting
 - **Each run takes ~15–25 s to load the model** — the daemon is
@@ -223,9 +218,10 @@ both — no PhotoGIMP-specific code path exists.
   download)` or `downloading bria-rmbg.onnx (one-time, ~1 GB)` — so the
   ~1 GB fetch happens exactly once per machine.
 - **Which GPU/CPU is actually in use?** The daemon log prints
-  `active providers: ...` at startup (e.g. `ROCMExecutionProvider,
-  CPUExecutionProvider`, `DmlExecutionProvider, CPUExecutionProvider`,
-  or plain `CPUExecutionProvider`).
+  `active providers: ...` at startup (e.g.
+  `MIGraphXExecutionProvider, CPUExecutionProvider`,
+  `DmlExecutionProvider, CPUExecutionProvider`, or plain
+  `CPUExecutionProvider`).
 - **No console windows** should appear during normal use.
 - **Daemon log:** `%TEMP%\select_subject_daemon.log` (Windows) or
   `/tmp/select_subject_daemon.log` (Linux) — check it if a selection is

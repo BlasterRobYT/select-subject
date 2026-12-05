@@ -177,6 +177,24 @@ def _model_env():
     # Alpha matting (default ON: gives the tightest Photoshop-like edges on
     # clean renders; costs a little CPU).  Override with SELECT_SUBJECT_MATTING=0.
     env.setdefault("SELECT_SUBJECT_MATTING", "1")
+    # AMD ROCm user-space overlay (Linux): on systems where the ROCm
+    # runtime packages live outside the system loader's search path (a
+    # user-space overlay such as ~/GIMP/rocm-libs, as staged by
+    # setup-ml-venv.sh --rocm on a partial /opt/rocm), onnxruntime's ROCM
+    # provider fails to load libMIOpen / libhipfft (and MIOpen's own
+    # libyaml-cpp) and every GPU allocation fails with "Failed to allocate
+    # memory ... bfc_arena".  Prepend the overlay's lib dirs so the daemon
+    # resolves them at load time.  SELECT_SUBJECT_ROCM_LIBS overrides the
+    # location; on Windows (nt) this block is skipped entirely.
+    if os.name != "nt":
+        root = os.environ.get("SELECT_SUBJECT_ROCM_LIBS", "").strip() or \
+            os.path.join(os.path.expanduser("~"), "GIMP", "rocm-libs")
+        existing = env.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+        for d in (os.path.join(root, "opt", "rocm", "lib"),
+                  os.path.join(root, "usr", "lib")):
+            if os.path.isdir(d) and d not in existing:
+                existing.insert(0, d)
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(existing)
     return env
 
 

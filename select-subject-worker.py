@@ -40,24 +40,31 @@ def _segment_kwargs():
 
 
 def _pick_providers():
-    """GPU execution-provider list if a GPU onnxruntime build is installed,
-    else None (rembg picks CPU).  Same logic as the daemon -- duplicated
+    """Return an explicit execution-provider list, never None.
+
+    An explicit list is always passed to rembg -- never None -- because
+    rembg's own auto-detect picks 'ROCMExecutionProvider' whenever a
+    ROCm build of onnxruntime is installed, and that provider produces
+    wrong masks (see NOTE below).  Same logic as the daemon -- duplicated
     here because dashed module names can't be imported directly.
+
     Priority: MIGraphX (AMD Linux wheels), DirectML (AMD Radeon / any
-    DirectX-12 GPU on Windows), ROCm, CUDA.  rembg's auto-detect misses
-    both 'MIGraphXExecutionProvider' and 'DmlExecutionProvider' and would
-    silently fall back to CPU on AMD GPU wheels.
+    DirectX-12 GPU on Windows), CUDA, then explicit CPU.
     """
     try:
         import onnxruntime as ort
     except Exception:
-        return None
+        return ["CPUExecutionProvider"]
     avail = set(ort.get_available_providers())
+    # NOTE 2026-12-04: ROCMExecutionProvider is deliberately NOT in this
+    # list -- verified to produce wrong RMBG-2.0 masks on this box (see
+    # the daemon's _pick_providers note / gimp-select-subject-pipeline
+    # skill).  MIGraphX stays first (correct; CPU-speed on this stack).
     for ep in ("MIGraphXExecutionProvider", "DmlExecutionProvider",
-               "ROCMExecutionProvider", "CUDAExecutionProvider"):
+               "CUDAExecutionProvider"):
         if ep in avail:
             return [ep, "CPUExecutionProvider"]
-    return None
+    return ["CPUExecutionProvider"]
 
 
 def _ensure_model():

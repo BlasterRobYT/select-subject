@@ -66,8 +66,13 @@ def log(msg):
 
 
 def _pick_providers():
-    """Return an explicit execution-provider list when a GPU build of
-    onnxruntime is installed, else None (let rembg decide -- i.e. CPU).
+    """Return an explicit execution-provider list, never None.
+
+    An explicit list is always passed to rembg -- never None -- because
+    rembg's own auto-detect picks 'ROCMExecutionProvider' whenever a
+    ROCm build of onnxruntime is installed, and that provider produces
+    wrong masks (see NOTE below).  'None' would silently hand the
+    decision to that broken path.
 
     Priority order:
       * MIGraphX -- AMD's current GPU build on Linux (onnxruntime-migraphx);
@@ -76,18 +81,30 @@ def _pick_providers():
       * DirectML -- any DirectX-12 GPU (AMD Radeon on Windows via the
         onnxruntime-directml build); rembg's auto-detect does not look for
         'DmlExecutionProvider' either.
-      * then ROCm, then CUDA (NVIDIA), with CPU fallback.
+      * then CUDA (NVIDIA), with CPU fallback.  ROCm is deliberately
+        excluded -- see the NOTE in the code below.
     """
     try:
         import onnxruntime as ort
     except Exception:
-        return None
+        return ["CPUExecutionProvider"]
     avail = set(ort.get_available_providers())
+    # NOTE 2026-12-04: ROCMExecutionProvider is deliberately NOT in this
+    # list.  Verified on this box (onnxruntime-rocm 1.22.2.post3 + ROCm
+    # 10.2, RX 7900 XTX) that it produces WRONG RMBG-2.0 masks: IoU
+    # 0.06-0.17 vs CPU on three test images -- it selects salient
+    # non-subjects (title text) and returns near-empty raw output on
+    # some images, while CPU and Windows' DirectML select the subject.
+    # Re-add it only after a future onnxruntime/ROCm fix is verified
+    # with the isolation harness (see the gimp-select-subject-pipeline
+    # skill).  MIGraphX (onnxruntime-migraphx 1.27.1) is currently
+    # correct but CPU-speed on this stack (0-4% GPU util) -- it stays
+    # first as the best chance of future GPU acceleration.
     for ep in ("MIGraphXExecutionProvider", "DmlExecutionProvider",
-               "ROCMExecutionProvider", "CUDAExecutionProvider"):
+               "CUDAExecutionProvider"):
         if ep in avail:
             return [ep, "CPUExecutionProvider"]
-    return None
+    return ["CPUExecutionProvider"]
 
 
 def _ensure_model():

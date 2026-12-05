@@ -3,7 +3,11 @@
 # GIMP plugin. Linux (tested on Arch).
 #
 #   ./setup-ml-venv.sh            CPU inference (default onnxruntime)
-#   ./setup-ml-venv.sh --rocm     AMD GPU inference (onnxruntime-rocm)
+#   ./setup-ml-venv.sh --rocm     AMD (onnxruntime-rocm) -- NOT recommended:
+#                                 the ROCm ExecutionProvider is known to
+#                                 produce WRONG masks (see the 1.3.1
+#                                 changelog). The plug-in refuses to use
+#                                 it and runs CPU inference anyway.
 #
 # The venv lands in ~/GIMP/select-subject-env (override: SELECT_SUBJECT_HOME).
 #
@@ -52,6 +56,10 @@ VPY="$VENV/bin/python"
 "$VPY" -m pip install --upgrade pip >/dev/null
 
 if [[ $ROCM == 1 ]]; then
+    echo ">> WARNING: the ROCm ExecutionProvider is known to produce" >&2
+    echo "   WRONG masks (verified 2026-12-04, see the 1.3.1 changelog)." >&2
+    echo "   The plug-in does NOT use it and will run CPU inference" >&2
+    echo "   anyway. Consider the default (CPU) install instead." >&2
     echo ">> installing rembg + onnxruntime-rocm (AMD GPU build)"
     "$VPY" -m pip install rembg
     # rembg pulls the CPU onnxruntime wheel by default; the ROCm build is a
