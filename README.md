@@ -232,6 +232,12 @@ both — no PhotoGIMP-specific code path exists.
 - **Custom Python:** set `SELECT_SUBJECT_PY` to point the plug-in at a
   different Python interpreter (`python.exe` on Windows, `bin/python3`
   on Linux).
+- **No marching ants after running the plug-in?** Upgrades to 1.3.2
+  fix this: the selection was being applied correctly, but the canvas
+  was never told to redraw (a selection-only change produces no pixel
+  update region, and `Gimp.displays_flush()` doesn't queue a canvas
+  draw). 1.3.2+ queues a real canvas redraw itself, so the ants
+  appear on their own.
 - The plug-in **never edits your layers** — it works on a flattened copy and
   returns only a selection.
 

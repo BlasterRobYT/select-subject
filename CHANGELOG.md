@@ -3,6 +3,25 @@
 All notable changes to **Select Subject** are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.2] - 2026-12-04
+
+### Fixed
+
+- **The marching ants now appear immediately after a selection — no
+  manual redraw needed.** `Gimp.displays_flush()` (which the plug-in
+  already called) does **not** redraw the display canvas: it only
+  repaints changed *pixel* regions and updates window titles / UI
+  state, and a selection-only change produces no pixel region — so
+  the ants stayed invisible until some unrelated event (mouse move,
+  pan, zoom) happened to trigger a canvas draw. The plug-in now
+  walks the GTK widget tree of every GIMP window and queues a real
+  canvas redraw (`queue_draw`) on each display canvas — the same
+  mechanism GIMP itself uses — at +200 ms and again at +1200 ms
+  after the PDB call has fully returned. Verified against the
+  GIMP 3.2.8 source (`app/pdb/display-cmds.c`, `app/core/gimpimage.c`,
+  `app/display/gimpdisplay.c`, `gimpdisplayshell.c`,
+  `gimpdisplayshell-callbacks.c`, `gimpcanvas.c`).
+
 ## [1.3.1] - 2026-12-04
 
 ### Fixed

@@ -444,20 +444,82 @@ def _daemon_hardkill(state):
         return False
 
 
-def _flush_selection_display():
-    """Force GIMP's displays to repaint the selection AFTER this PDB call.
+def _queue_display_canvas_draws():
+    """Queue a redraw of every GIMP display canvas widget.
 
-    GIMP's display shell defers repaints while a PDB operation is
-    running (the progress-bar busy state), so a Gimp.displays_flush()
-    called inside the plug-in often lands before the display is willing
-    to draw -- the marching-ants border never gets painted live.  This
-    schedules a one-shot GLib timeout that fires on the main loop once
-    the operation has fully returned, then flushes all displays and
-    presents the default one.
+    Gimp.displays_flush() does NOT repaint the selection.  It walks the
+    images (displays_flush_invoker, app/pdb/display-cmds.c); each
+    image's "flush" signal only repaints accumulated *pixel* update
+    regions (gimpdisplay.c: gimp_display_flush ->
+    gimp_display_flush_update_region) plus titles / layer boundaries /
+    UI managers (gimpdisplayshell.c: gimp_display_shell_flush).  A
+    selection change creates no pixel update region, so the canvas is
+    never redrawn and the marching ants stay invisible until some
+    unrelated event (mouse move, pan, zoom) happens to trigger a canvas
+    draw.
+
+    The canvas draw handler (gimp_display_shell_canvas_draw_image,
+    gimpdisplayshell-callbacks.c) redraws the selection unconditionally
+    at the end of every canvas draw, and GIMP itself repaints canvases
+    with gtk_widget_queue_draw() (gimpcanvas.c).  So we walk the GTK
+    widget tree of every application window and queue a draw on each
+    GimpCanvas ourselves.  Returns the number of canvases redrawn.
+    """
+    try:
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+    except Exception:
+        return 0
+    count = 0
+
+    def _walk(widget):
+        nonlocal count
+        try:
+            if widget.get_type().name() == "GimpCanvas":
+                widget.queue_draw()
+                count += 1
+        except Exception:
+            pass
+        child = None
+        try:
+            child = widget.get_first_child()
+        except Exception:
+            child = None
+        while child is not None:
+            _walk(child)
+            try:
+                child = widget.get_next_child(child)
+            except Exception:
+                break
+
+    app = None
+    try:
+        app = Gtk.Application.get_default()
+    except Exception:
+        pass
+    if app is not None:
+        for window in list(app.windows()):
+            _walk(window)
+    return count
+
+
+def _flush_selection_display():
+    """Repaint the selection AFTER this PDB call has fully returned.
+
+    GIMP does not repaint a display when only the selection changes
+    (see _queue_display_canvas_draws), so schedule one-shot GLib
+    timeouts that fire on the main loop after the operation has
+    returned, then queue a real canvas redraw in every display.  The
+    second timeout is insurance against a frame that gets skipped
+    (e.g. the shell is still centering the image when the first fires).
     """
     def _do_flush():
         try:
             Gimp.displays_flush()
+        except Exception:
+            pass
+        try:
+            _queue_display_canvas_draws()
         except Exception:
             pass
         try:
@@ -469,6 +531,7 @@ def _flush_selection_display():
         return False
     try:
         GLib.timeout_add(200, _do_flush)
+        GLib.timeout_add(1200, _do_flush)
     except Exception:
         pass
 
